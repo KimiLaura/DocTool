@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use emf_core::{
     parse_hex_color, ColorOptions, FrameOptions, LineOptions, OptimizeOptions, TextOptions,
@@ -14,6 +14,35 @@ pub const MOD_WIN: u32 = 0x0008;
 pub const MOD_NOREPEAT: u32 = 0x4000;
 
 const LOG_MAX_BYTES: u64 = 1024 * 1024;
+
+/// Marker files that switch to portable mode: put either one next to
+/// `betterwmf.exe` and config/log stay in that folder.
+const PORTABLE_MARKERS: [&str; 2] = ["betterwmf.portable", "BetterWmf.portable"];
+
+fn portable_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("BETTERWMF_DIR") {
+        if !dir.is_empty() {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    PORTABLE_MARKERS
+        .iter()
+        .any(|marker| dir.join(marker).exists())
+        .then(|| dir.to_path_buf())
+}
+
+/// Force portable mode for this process: keep config and log next to the
+/// executable. Used by `betterwmf --portable`.
+pub fn enable_portable() {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        std::env::set_var("BETTERWMF_DIR", dir);
+    }
+}
 
 /// What else stays on the clipboard next to the rewritten EMF.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +131,15 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Folder for `config.json`, the log and diagnostic dumps.
+    ///
+    /// Order: `BETTERWMF_DIR` (set by `--portable`), then the executable's
+    /// folder when a portable marker file sits next to it, then
+    /// `%APPDATA%\BetterWmf`.
     pub fn dir() -> PathBuf {
+        if let Some(dir) = portable_dir() {
+            return dir;
+        }
         dirs::config_dir()
             .or_else(dirs::data_dir)
             .unwrap_or_else(|| PathBuf::from("."))

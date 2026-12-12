@@ -17,11 +17,17 @@ struct Args {
     /// Do not create a tray icon (debugging).
     #[arg(long)]
     no_tray: bool,
+    /// Keep config and log next to the executable (portable mode).
+    #[arg(long)]
+    portable: bool,
 }
 
 fn main() {
     betterwmf::console::init();
     let args = Args::parse();
+    if args.portable {
+        betterwmf::config::enable_portable();
+    }
 
     #[cfg(windows)]
     {

@@ -31,6 +31,19 @@ cargo build --release
 | `target\release\emfdump.exe` | 诊断 EMF（文件或剪贴板） |
 | `target\release\emfopt.exe` | 命令行处理 EMF（文件或剪贴板） |
 
+## 安装与便携版
+
+**不需要安装。** `betterwmf.exe` 是单个可执行文件，复制到任意文件夹双击就能进托盘；`emfdump.exe` / `emfopt.exe` 也是绿色程序。
+
+默认设置和日志放在 `%APPDATA%\BetterWmf\`（换用户、换电脑时不会丢配置）。如果想要**完全便携**（配置和日志跟 exe 走，适合放 U 盘）：
+
+- 在 `betterwmf.exe` 旁边新建一个空文件 `betterwmf.portable`，或
+- 启动时加参数 `betterwmf.exe --portable`
+
+之后 `config.json`、`betterwmf.log`、`last-dump.txt` 都会写到 exe 所在目录。
+
+> 开机自启尚未内置：把 `betterwmf.exe`（需要便携模式就加 `--portable`）的快捷方式放进 `shell:startup` 即可。
+
 ## 先诊断：文字为什么细？
 
 在 AutoCAD 里选中图形 `Ctrl+C`，然后：
@@ -119,11 +132,11 @@ target\release\betterwmf.exe
   - 打开设置文件 / 重新加载设置 / 打开日志
 - 手动处理、出错、快捷键冲突、设置文件有误时会弹出托盘通知。
 - Explorer 重启后托盘图标会自动恢复。
-- 日志：`%APPDATA%\BetterWmf\betterwmf.log`（本地时间，超过 1 MB 自动轮换为 `.log.1`）。
+- 日志：`%APPDATA%\BetterWmf\betterwmf.log`（本地时间，超过 1 MB 自动轮换为 `.log.1`）。便携模式下日志在 exe 旁边。
 
 ## 配置文件
 
-路径：`%APPDATA%\BetterWmf\config.json`（首次保存时生成，缺的字段用默认值）。
+路径：`%APPDATA%\BetterWmf\config.json`（首次保存时生成，缺的字段用默认值）。便携模式（见上）下是 exe 旁边的 `config.json`。
 
 ```json
 {
@@ -237,5 +250,6 @@ target\debug\emfopt.exe samples\sample.emf --frame-width-mm 160 --min-line-mm 0.
 - [ ] 支持 `CF_METAFILEPICT`（WMF）同步改写
 - [ ] 文字描边加粗（`STROKEANDFILLPATH`，不依赖字体是否有粗体）
 - [ ] 批量处理 / 拖放文件
+- [x] 便携模式（配置/日志跟随 exe）
 - [ ] 安装包与开机自启
 - [ ] 针对真实 AutoCAD EMF 的回归样本
