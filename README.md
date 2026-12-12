@@ -31,6 +31,8 @@ cargo build --release
 | `target\release\emfdump.exe` | 诊断 EMF（文件或剪贴板） |
 | `target\release\emfopt.exe` | 命令行处理 EMF（文件或剪贴板） |
 
+仓库里的 `.cargo/config.toml` 已开启 **静态 CRT**（`+crt-static`），所以这三个 exe 是**完全独立**的：不依赖 VC++ 运行库（`VCRUNTIME140.dll` / `MSVCP140.dll`），只依赖 Windows 自带的系统 DLL（kernel32、user32、gdi32、shell32 等）。复制到干净的 Windows 10/11 机器上即可直接运行。
+
 ## 安装与便携版
 
 **不需要安装。** `betterwmf.exe` 是单个可执行文件，复制到任意文件夹双击就能进托盘；`emfdump.exe` / `emfopt.exe` 也是绿色程序。

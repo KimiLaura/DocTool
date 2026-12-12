@@ -1,0 +1,5 @@
+# Build fully self-contained Windows executables: link the C runtime
+# statically, so the .exe does not need VCRUNTIME140.dll / MSVCP140.dll /
+# the UCRT redistributable on the target machine.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
