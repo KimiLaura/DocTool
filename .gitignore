@@ -6,6 +6,16 @@
 *_marked.docx
 *_marked.xlsx
 *_marked.pdf
+/build.log
+/test.log
+/dump.txt
+/report.txt
+/report.json
+/test*.emf
+/test*.png
+
+# 本地备份
+/_backup/
 
 # 编辑器
 .vscode/

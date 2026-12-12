@@ -1,120 +1,241 @@
-# DocTool
+# BetterWMF (Rust)
 
-以**主文件（范本）**为准，复制**副文件**，并把两者所有不同之处用颜色标出来。
-支持两两比对：`docx ↔ docx`、`xlsx ↔ xlsx`、`pdf ↔ pdf`。
+把 AutoCAD 复制出来的 EMF 变清晰：**加粗文字**、**加粗线条**、**白线/白字转黑**、**控制粘贴尺寸**，然后粘贴到 Word / WPS 里不再发虚、不再细如发丝。
 
-```
-主文件（范本） ──┐
-                ├── 比对 ──> 副文件的副本（差异已着色）+ Markdown 差异报告
-副文件 ─────────┘
-```
+这是 BetterWMF 的现代重写版：直接解析并改写 EMF 记录（MS-EMF），不经过 GDI+ 重新录制，所以不会把矢量文字变成位图。
 
-## 特性
+## 功能
 
-- **输出是副文件的副本**，原有版式、图片、样式、页眉页脚全部保留，不会丢内容。
-- 差异处同时加 **底纹 + 字体颜色**（可只选一种），颜色可自定义。
-- 颜色区分：
-  - 两边都有但内容不同 → `--color`（默认红色）
-  - 仅主文件有（副文件缺失）→ `--missing-color`（默认绿色）
-  - 仅副文件有（副文件多出来）→ 也用 `--color` 标记
-- 生成一份 **Markdown 差异报告**，逐条列出位置、主文件内容、副文件内容。
-- 词元级对比：只标出真正变化的字/词（`--granularity block` 可改为整段标记）。
+- **文字加粗**：改写 `EMR_EXTCREATEFONTINDIRECTW` 的 `lfWeight`。`text_weight` 是**字重下限**：已经更粗的字体保持不变，所以 400 等于"不加粗"。
+- **线条加粗（按纸面毫米）**：最小/最大线宽按**最终粘贴尺寸**换算；会自动跟踪映射模式、窗口/视口范围和世界变换，换算到每支画笔实际使用的坐标系。
+- **按颜色设线宽**：像 CTB 打印样式表一样，给每种颜色指定毫米线宽。
+- **画笔修正**：1px cosmetic 画笔加宽时自动转成 geometric（否则播放时画笔创建失败）；`CreatePen` 虚线加宽时改写为 `ExtCreatePen`，**保留中心线、虚线线型**；空画笔不动。
+- **颜色修正**：白线/白字/白色填充图案转黑；黑色背景色转白；可选**单色模式**（所有线条、文字转黑，相当于 monochrome.ctb）。
+- **粘贴尺寸**：固定粘贴宽度（默认 160 mm），内容整体缩放，不会缩在角落或被裁掉。
+- **剪贴板守护进程**：复制后自动处理；托盘菜单可切换粗细、诊断、撤销（恢复**完整**原始剪贴板，可以再粘回 CAD）。
+- **诊断工具**：`emfdump` 告诉你是 TrueType 文字还是 SHX 笔画、是不是位图 EMF、有没有 EMF+、用了什么坐标变换。
 
-## 安装
+## 构建
 
-需要 Rust（stable）与 MSVC 工具链：
+需要 Rust 1.88+（Windows）。
 
 ```powershell
 cargo build --release
-# 可执行文件：target\release\doctool.exe
 ```
 
-## 用法
+产物：
+
+| 程序 | 作用 |
+| --- | --- |
+| `target\release\betterwmf.exe` | 托盘守护进程（复制后自动处理） |
+| `target\release\emfdump.exe` | 诊断 EMF（文件或剪贴板） |
+| `target\release\emfopt.exe` | 命令行处理 EMF（文件或剪贴板） |
+
+## 先诊断：文字为什么细？
+
+在 AutoCAD 里选中图形 `Ctrl+C`，然后：
 
 ```powershell
-# 最简用法：输出 <副文件名>_marked.<扩展名>
-doctool --master 范本.docx --secondary 待改.docx
-
-# 指定输出与颜色
-doctool --master 范本.pdf --secondary 待改.pdf -o 待改_已标记.pdf --color red --missing-color green
-
-# 只改字体颜色（不加底纹）
-doctool --master a.xlsx --secondary b.xlsx --style font
-
-# 整段标记，而不是逐词标记
-doctool --master a.docx --secondary b.docx --granularity block
-
-# 不插入“仅主文件有”的提示、不生成报告
-doctool --master a.docx --secondary b.docx --no-insert-missing --no-report
+target\release\emfdump.exe --out report.txt
+notepad report.txt
 ```
 
-### 参数
+重点看：
 
-| 参数 | 说明 |
-|---|---|
-| `--master <路径>` | 主文件（范本），必填 |
-| `--secondary <路径>` | 副文件（输出它的副本），必填 |
-| `-o, --output <路径>` | 输出路径，默认 `<副文件名>_marked.<扩展名>` |
-| `--color <颜色>` | 差异颜色：`red` `green` `blue` `yellow` `orange` `purple` `magenta` `cyan` `gray`，默认 `red` |
-| `--missing-color <颜色>` | “仅主文件有”提示颜色，默认 `green` |
-| `--style <方式>` | `highlight`（底纹）/ `font`（字体色）/ `both`（默认） |
-| `--granularity <粒度>` | `token`（默认，逐词）/ `block`（整段） |
-| `--no-insert-missing` | 不插入“仅主文件有”的提示 |
-| `--no-report` | 不生成 Markdown 报告 |
-| `--report <路径>` | 指定报告路径，默认 `<输出名>.report.md` |
+```text
+-- text --
+mode: TrueType | stroke (SHX-like) | mixed | none   ... glyph-sized: N
+  font #1  face=宋体  height=-35  weight=400  quality=0
 
-## 各格式的处理方式
+-- mapping --
+transform: none | uniform, 0.1000 device px per logical unit | mixed
+```
 
-### Word（.docx）
+- `mode: TrueType`：文字是真正的字体，**加字重最有效**。
+- `mode: stroke`：文字是 SHX 笔画（大量字形大小的短折线），加粗画笔才有效（`--min-line-mm`）。
+- `mode: mixed`：两种都有，先加字重再加线宽。
+- `transform: mixed`：同一支画笔在不同缩放下使用，毫米线宽对它无效，改用 `--line-scale`。
+- `-- raster --` 里 `max coverage` 很大（> 50%）：复制出来的是位图，**任何后处理都救不回来**（见“已知限制”）。不带位图的 `BitBlt` 只是颜色填充，单独计为 `pattern fills`，不算位图。
 
-- 按段落（`w:p`）对齐，段内做词元级比对。
-- 把段落里的 `w:t` 拆成若干 run，只给发生变化的 run 加
-  `<w:highlight>` / `<w:color>`。
-- 只在**副文件副本**上改 `word/document.xml`，其他部件原样复制；
-  属性前缀（`w:val`、`xml:space` 等）原样保留。
-- 仅主文件有的段落会在对应位置插入一段绿色斜体的
-  `【仅主文件有】…` 提示（可用 `--no-insert-missing` 关闭）。
-- 文本框等嵌套段落不参与着色，但其中的文字仍参与比对。
+加 `--list` 可以列出每条记录；加 `--json` 输出机器可读结果。
 
-### Excel（.xlsx）
+> PowerShell 里中文可能显示成乱码（代码页问题）。用 `--out report.txt` 写到文件再打开即可。
 
-- 按工作表名配对，逐个单元格比较值和公式结果。
-- 变化的单元格加**字体颜色 + 浅色底纹**。
-- 仅主文件有的单元格会加批注 `【仅主文件有】原值`。
-- 仅副文件有的单元格直接标色；仅某一边有的工作表会写进报告。
+## 处理当前剪贴板
 
-### PDF
+```powershell
+# 加粗文字 + 0.2mm 最小线宽，写回剪贴板
+target\release\emfopt.exe --write-back --text-weight 700 --min-line-mm 0.2
+```
 
-- 解析内容流，估算每段文字的位置与大小，按行对齐比对。
-- 差异处叠加 PDF 原生 `Highlight` 注释，可在阅读器里直接删除；
-  副文件多出的整页加方框注释。
-- 仅主文件有的行会在页面右上角加一个便签（Text 注释），
-  汇总本页缺失内容。
-- 说明：PDF 没有段落/字符级别的可靠坐标，高亮位置是根据字体大小和
-  文本推进量估算的，个别复杂排版（竖排、旋转文字、多栏、扫描件）
-  可能出现高亮偏移或无法提取文字；扫描版 PDF 需要先做 OCR。
+然后到 Word / WPS 里 `Ctrl+V`。
 
-## 退出码
+常用参数：
 
-- `0`：成功
-- 非 `0`：参数错误、文件无法读取、格式不支持等
+```text
+--text-weight 700          字重下限 100..1000（400 标准，600 半粗，700 粗体）
+--text-scale 1.2           按倍数放大原字重（先放大，再套下限）
+--text-quality cleartype   设置 lfQuality（default/draft/proof/antialiased/cleartype）
+--text-face 宋体            强制替换字体
+--line-scale 1.5           所有线宽乘 1.5（纸面效果）
+--min-line-mm 0.2          纸面线宽至少 0.2 mm（推荐，解决细线）
+--max-line-mm 0.5          纸面线宽上限
+--color-line-mm FF0000=0.35   红色线 0.35 mm（可重复，颜色为 RRGGBB）
+--monochrome               所有线条和文字转黑
+--force-geometric          cosmetic 画笔即使不加宽也转成 geometric
+--frame-width-mm 160       粘贴宽度 160 mm（等比缩放）
+--strip-emf-plus           删除 EMF+ 注释，强制走普通 GDI 回退
+--keep-native              写回剪贴板时保留 CAD 自己的格式（实验）
+--preview out.png          渲染处理结果
+--compare cmp.png          原图 | 结果 左右对比
+--dump                     处理前先打印诊断
+--quiet                    不打印 JSON 报告
+```
+
+从剪贴板读入时，必须指定 `--write-back`、`-o`、`--preview` 或 `--compare` 之一，否则什么都不会保存，程序会直接报错提示。
+
+处理文件：
+
+```powershell
+target\release\emfopt.exe drawing.emf --text-weight 700 --min-line-mm 0.2 --compare cmp.png
+# 生成 drawing.better.emf 和左右对比图
+```
+
+## 托盘守护进程
+
+```powershell
+target\release\betterwmf.exe
+```
+
+- 复制 EMF 后自动处理（默认只处理 CAD 复制的：AutoCAD、中望、浩辰、BricsCAD，可配置）。复制后会稍等约 0.1 秒再读剪贴板，剪贴板被占用时自动重试。
+- 托盘右键菜单：
+  - 暂停 / 启用自动处理
+  - 处理当前剪贴板（默认 `Ctrl+Shift+B`，可在设置里改）
+  - 诊断当前剪贴板（打开 `last-dump.txt`）
+  - 撤销上一次处理（恢复完整原始剪贴板，可以再粘回 CAD）
+  - 文字加粗：关闭 400 / 半粗 600 / 粗 700 / 特粗 800
+  - 只处理 CAD 复制的内容
+  - 保留 CAD 原生格式（实验）
+  - 打开设置文件 / 重新加载设置 / 打开日志
+- 手动处理、出错、快捷键冲突、设置文件有误时会弹出托盘通知。
+- Explorer 重启后托盘图标会自动恢复。
+- 日志：`%APPDATA%\BetterWmf\betterwmf.log`（本地时间，超过 1 MB 自动轮换为 `.log.1`）。
+
+## 配置文件
+
+路径：`%APPDATA%\BetterWmf\config.json`（首次保存时生成，缺的字段用默认值）。
+
+```json
+{
+  "enabled": true,
+  "only_autocad": true,
+  "source_processes": ["acad", "zwcad", "gcad", "bricscad"],
+  "text_weight": 600,
+  "text_scale": 1.0,
+  "text_face": null,
+  "line_scale": 1.0,
+  "min_line_mm": 0.18,
+  "max_line_mm": 0.0,
+  "color_line_mm": { "#FF0000": 0.35, "#00FFFF": 0.13 },
+  "white_to_black": true,
+  "white_threshold": 250,
+  "monochrome": false,
+  "background_white": true,
+  "strip_emf_plus": false,
+  "frame_width_mm": 160.0,
+  "keep_formats": "emf_only",
+  "hotkey": "Ctrl+Shift+B",
+  "notify": true,
+  "notify_auto": false,
+  "debounce_ms": 120
+}
+```
+
+- `source_processes`：进程名前缀，`acad` 同时匹配 `acad.exe` 和 `acadlt.exe`。
+- `keep_formats`：`emf_only` 只留处理后的 EMF（Word 粘贴为图片）；`native` 额外保留 CAD 私有格式，方便粘回 CAD（实验，个别程序可能优先用这些格式）。
+- `hotkey`：`Ctrl`/`Shift`/`Alt`/`Win` + `A-Z`、`0-9`、`F1-F24`。
+- 设置文件写错（JSON 语法错误）时，程序用默认设置运行并提示，**不会覆盖你的文件**；修好后点“重新加载设置”。
+
+## 推荐配置（文字粗细问题）
+
+1. 先跑 `emfdump`，确认 `mode`。
+2. **TrueType**：`text_weight = 700`，`frame_width_mm = 160`。
+3. **Stroke / Mixed**：`text_weight = 700`，`min_line_mm = 0.22`；如果报告里 `transform: mixed`，再加 `line_scale = 1.4`。
+4. 粘贴后仍偏细：把 `text_weight` 提到 800，或 `min_line_mm` 提到 0.3。
+5. 线条太粗：设置 `max_line_mm = 0.35`。
+6. 彩色线在白纸上看不清：`monochrome = true`，或用 `color_line_mm` 给每种颜色定线宽。
+
+## 工作原理
+
+1. 从剪贴板读取 `CF_ENHMETAFILE`，同时保存完整剪贴板快照（用于撤销）。
+2. 解析 `ENHMETAHEADER` 和所有记录（`emf-core`）。
+3. 粘贴尺寸：`rclFrame` 与 `szlMillimeters`/`szlMicrometers` **同比例缩放**，frame 覆盖的设备像素不变，内容整体缩放。
+4. 回放映射状态（`SETMAPMODE`、窗口/视口范围、世界变换、`SAVEDC`/`RESTOREDC`），得到每支画笔绘图时“设备像素 / 逻辑单位”的比例，把纸面毫米换算成逻辑线宽。
+5. 改写：
+   - `EMR_EXTCREATEFONTINDIRECTW`：`lfWeight` / `lfQuality` / `lfFaceName`
+   - `EMR_EXTCREATEPEN`：线宽、cosmetic → geometric、虚线用平头端点
+   - `EMR_CREATEPEN`：需要加宽时改写为 `EMR_EXTCREATEPEN`（保留线型）
+   - `EMR_SETTEXTCOLOR` / 画笔 / 阴影线画刷颜色：白 → 黑（或单色模式全部 → 黑）
+   - `EMR_SETBKCOLOR`：黑 → 白
+   - 调色板（`SETPALETTEENTRIES` / `CREATEPALETTE`）：白 → 黑
+   - 可选删除 `EMR_GDICOMMENT` 中的 EMF+ 记录
+6. 重新计算 `nBytes` / `nRecords`，写回 `CF_ENHMETAFILE`，并设置私有剪贴板格式标记和序列号，防止重复处理。
+
+## 已知限制
+
+- **位图 EMF**：如果 AutoCAD 复制的是光栅图（`EMR_STRETCHDIBITS` 覆盖大部分区域），后处理无法恢复清晰度。解决：AutoCAD 里关闭硬件加速、用 `WMFOUT` / 打印成 EMF。
+- **SHX 笔画**：笔画是几何线，只能按线宽近似加粗。同一支画笔在不同缩放下使用时，毫米线宽会跳过（报告里有提示），只能用 `line_scale`。
+- **系统默认画笔**：直接使用 stock pen（未创建画笔）的图元无法加粗，诊断报告会给出数量。
+- **宋体类字体**：没有真粗体的字体，`lfWeight` 加粗靠系统模拟，效果有限。
+- **只改写 `CF_ENHMETAFILE`**：如果粘贴后完全没变化，试“选择性粘贴 → 图片（增强型图元文件）”。
+- **EMF+**：部分 Office 版本优先使用 EMF+ 记录。若改写 GDI 部分无效，开 `strip_emf_plus`。
+- 默认 `keep_formats = emf_only` 会清空剪贴板其他格式（这样 Word 才会粘贴图片而不是嵌入 CAD 对象）；需要再粘回 CAD 时用托盘“撤销”。
 
 ## 开发
 
 ```powershell
-cargo test          # 单元测试 + 三种格式的端到端测试
+cargo fmt --all
+cargo clippy --all-targets
+cargo test
+cargo build
 ```
 
-代码结构：
+工作区结构：
 
-| 文件 | 职责 |
-|---|---|
-| `src/main.rs` | 命令行入口（clap） |
-| `src/lib.rs` | 格式识别与分发 |
-| `src/diff.rs` | 块对齐、词元级 diff |
-| `src/color.rs` | 颜色与样式 |
-| `src/report.rs` | Markdown 报告 |
-| `src/docx.rs` | Word 处理 |
-| `src/xlsx.rs` | Excel 处理 |
-| `src/pdf.rs` | PDF 处理 |
-| `src/xml.rs` | 保留前缀的极简 XML 树 |
+```text
+crates/
+  emf-core/    纯 Rust EMF 解析、诊断、改写（可跨平台测试）
+    src/header.rs       头部、粘贴尺寸缩放、px/mm
+    src/reader.rs       记录读写
+    src/records.rs      记录类型、画笔/画刷常量
+    src/mapping.rs      坐标变换回放、每支画笔的缩放比例
+    src/diagnostics.rs  诊断报告
+    src/optimize.rs     改写
+    tests/roundtrip.rs  单元测试 + 随机损坏输入测试
+  betterwmf/   Windows 剪贴板、托盘、CLI、PNG 预览
+    src/clipboard.rs    剪贴板读写、快照与恢复
+    src/config.rs       配置、快捷键解析、日志
+    src/daemon.rs       托盘守护进程
+    src/render.rs       GDI 渲染预览/对比图
+    src/bin/emfdump.rs
+    src/bin/emfopt.rs
+```
+
+生成测试 EMF：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\make-sample.ps1
+target\debug\emfdump.exe samples\sample.emf
+target\debug\emfopt.exe samples\sample.emf --frame-width-mm 160 --min-line-mm 0.3 --compare cmp.png
+```
+
+## 路线图
+
+- [x] 按世界变换精确换算毫米 → 逻辑单位（SHX 线宽）
+- [x] 按颜色设置线宽、单色模式
+- [x] 撤销时恢复完整剪贴板
+- [ ] 支持 `CF_METAFILEPICT`（WMF）同步改写
+- [ ] 文字描边加粗（`STROKEANDFILLPATH`，不依赖字体是否有粗体）
+- [ ] 批量处理 / 拖放文件
+- [ ] 安装包与开机自启
+- [ ] 针对真实 AutoCAD EMF 的回归样本

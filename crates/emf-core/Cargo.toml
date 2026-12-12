@@ -1,0 +1,11 @@
+[package]
+name = "emf-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "EMF (Enhanced Metafile) parser, diagnostics and rewriter for BetterWMF"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
