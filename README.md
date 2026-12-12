@@ -12,6 +12,7 @@
 - **画笔修正**：1px cosmetic 画笔加宽时自动转成 geometric（否则播放时画笔创建失败）；`CreatePen` 虚线加宽时改写为 `ExtCreatePen`，**保留中心线、虚线线型**；空画笔不动。
 - **颜色修正**：白线/白字/白色填充图案转黑；黑色背景色转白；可选**单色模式**（所有线条、文字转黑，相当于 monochrome.ctb）。
 - **粘贴尺寸**：固定粘贴宽度（默认 160 mm），内容整体缩放，不会缩在角落或被裁掉。
+- **自动裁空白**：AutoCAD 的 EMF 常常带着整张图框/纸张的 `rclFrame`，粘贴后四周一片白。现在会先渲染一次，找到真正的图形范围，裁掉四周空白，再按 160 mm 铺满（可在托盘菜单关闭）。
 - **剪贴板守护进程**：复制后自动处理；托盘菜单可切换粗细、诊断、撤销（恢复**完整**原始剪贴板，可以再粘回 CAD）。
 - **诊断工具**：`emfdump` 告诉你是 TrueType 文字还是 SHX 笔画、是不是位图 EMF、有没有 EMF+、用了什么坐标变换。
 
@@ -99,6 +100,8 @@ target\release\emfopt.exe --write-back --text-weight 700 --min-line-mm 0.2
 --monochrome               所有线条和文字转黑
 --force-geometric          cosmetic 画笔即使不加宽也转成 geometric
 --frame-width-mm 160       粘贴宽度 160 mm（等比缩放）
+--trim-blank               裁剪四周空白后，再按 --frame-width-mm 缩放
+--trim-margin-mm 1         裁剪时四周保留的空白（毫米，默认 1.0）
 --strip-emf-plus           删除 EMF+ 注释，强制走普通 GDI 回退
 --keep-native              写回剪贴板时保留 CAD 自己的格式（实验）
 --preview out.png          渲染处理结果
@@ -130,6 +133,7 @@ target\release\betterwmf.exe
   - 撤销上一次处理（恢复完整原始剪贴板，可以再粘回 CAD）
   - 文字加粗：关闭 400 / 半粗 600 / 粗 700 / 特粗 800
   - 只处理 CAD 复制的内容
+  - 自动裁掉空白边（默认开）
   - 保留 CAD 原生格式（实验）
   - 打开设置文件 / 重新加载设置 / 打开日志
 - 手动处理、出错、快捷键冲突、设置文件有误时会弹出托盘通知。
@@ -158,6 +162,8 @@ target\release\betterwmf.exe
   "background_white": true,
   "strip_emf_plus": false,
   "frame_width_mm": 160.0,
+  "trim_blank": true,
+  "trim_margin_mm": 1.0,
   "keep_formats": "emf_only",
   "hotkey": "Ctrl+Shift+B",
   "notify": true,
@@ -167,6 +173,8 @@ target\release\betterwmf.exe
 ```
 
 - `source_processes`：进程名前缀，`acad` 同时匹配 `acad.exe` 和 `acadlt.exe`。
+- `trim_blank`：处理时先按 2048 px 渲染一遍，裁掉四周纯白区域，再把裁出来的图形按 `frame_width_mm` 缩放。这样粘贴后不会出现大片空白。位图 EMF 和整张都是白的图会跳过。
+- `trim_margin_mm`：裁剪后四周保留的空白，默认 1 mm；想更紧凑可以设 0。
 - `keep_formats`：`emf_only` 只留处理后的 EMF（Word 粘贴为图片）；`native` 额外保留 CAD 私有格式，方便粘回 CAD（实验，个别程序可能优先用这些格式）。
 - `hotkey`：`Ctrl`/`Shift`/`Alt`/`Win` + `A-Z`、`0-9`、`F1-F24`。
 - 设置文件写错（JSON 语法错误）时，程序用默认设置运行并提示，**不会覆盖你的文件**；修好后点“重新加载设置”。
@@ -194,7 +202,8 @@ target\release\betterwmf.exe
    - `EMR_SETBKCOLOR`：黑 → 白
    - 调色板（`SETPALETTEENTRIES` / `CREATEPALETTE`）：白 → 黑
    - 可选删除 `EMR_GDICOMMENT` 中的 EMF+ 记录
-6. 重新计算 `nBytes` / `nRecords`，写回 `CF_ENHMETAFILE`，并设置私有剪贴板格式标记和序列号，防止重复处理。
+6. 裁剪空白：用 GDI 把处理后的 EMF 渲染到 2048 px 宽的位图，扫描非白像素得到图形范围，把 `rclFrame` 收缩到该范围（加 `trim_margin_mm` 边距），再按目标宽度放大；几何画笔线宽按放大倍数反算，保证纸面毫米数不变。
+7. 重新计算 `nBytes` / `nRecords`，写回 `CF_ENHMETAFILE`，并设置私有剪贴板格式标记和序列号，防止重复处理。
 
 ## 已知限制
 
@@ -204,6 +213,7 @@ target\release\betterwmf.exe
 - **宋体类字体**：没有真粗体的字体，`lfWeight` 加粗靠系统模拟，效果有限。
 - **只改写 `CF_ENHMETAFILE`**：如果粘贴后完全没变化，试“选择性粘贴 → 图片（增强型图元文件）”。
 - **EMF+**：部分 Office 版本优先使用 EMF+ 记录。若改写 GDI 部分无效，开 `strip_emf_plus`。
+- **自动裁空白**：靠 GDI 回放找图形范围。如果图形只有 EMF+ 记录（普通 GDI 回放是空的），裁空白会跳过，报告里会有“未裁剪空白”的提示；这种情况先开 `strip_emf_plus`。如果图形本身有深色背景（不是白纸），也不会裁。
 - 默认 `keep_formats = emf_only` 会清空剪贴板其他格式（这样 Word 才会粘贴图片而不是嵌入 CAD 对象）；需要再粘回 CAD 时用托盘“撤销”。
 
 ## 开发

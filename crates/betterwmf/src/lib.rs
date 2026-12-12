@@ -8,5 +8,7 @@ pub mod console;
 pub mod daemon;
 #[cfg(windows)]
 pub mod render;
+#[cfg(windows)]
+pub mod trim;
 
 pub use config::Config;

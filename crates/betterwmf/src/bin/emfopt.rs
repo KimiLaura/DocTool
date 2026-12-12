@@ -86,6 +86,12 @@ struct Args {
     /// Paste width in millimetres (aspect ratio and content preserved).
     #[arg(long)]
     frame_width_mm: Option<f32>,
+    /// Crop blank margins (white background fills) before fitting.
+    #[arg(long)]
+    trim_blank: bool,
+    /// Blank margin kept when trimming, in millimetres (default 1.0).
+    #[arg(long, default_value_t = 1.0)]
+    trim_margin_mm: f32,
     /// Print the input diagnostics before optimizing.
     #[arg(long)]
     dump: bool,
@@ -180,7 +186,24 @@ fn main() {
         strip_emf_plus: args.strip_emf_plus,
     };
 
-    let report = optimize(&mut file, &opts);
+    let mut report = optimize(&mut file, &opts);
+    if args.trim_blank {
+        let rendered = file.to_bytes();
+        match betterwmf::trim::trim_blank(
+            &mut file,
+            &rendered,
+            args.trim_margin_mm,
+            args.frame_width_mm,
+        ) {
+            Ok(t) if t.cropped => {
+                report.changed = true;
+                report.frame_mm = Some(t.frame_mm);
+                report.notes.push(format!("裁剪空白后放大 ×{:.2}", t.zoom));
+            }
+            Ok(_) => {}
+            Err(e) => report.notes.push(format!("未裁剪空白：{e}")),
+        }
+    }
     let out = file.to_bytes();
 
     if args.write_back {

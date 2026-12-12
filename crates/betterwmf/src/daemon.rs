@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::clipboard::{self, ClipboardError, Snapshot};
 use crate::config::{log_line, parse_hotkey, Config, KeepFormats};
+use crate::trim;
 
 const WM_TRAYICON: u32 = WM_APP + 1;
 const HOTKEY_ID: i32 = 1;
@@ -46,6 +47,7 @@ const ID_TEXT_800: u32 = 11;
 const ID_ONLY_CAD: u32 = 12;
 const ID_OPEN_LOG: u32 = 13;
 const ID_KEEP_NATIVE: u32 = 14;
+const ID_TRIM: u32 = 15;
 
 /// "TaskbarCreated": sent when Explorer restarts; the tray icon must be re-added.
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -184,7 +186,24 @@ fn run_pipeline(config: &Config, marker: u32, owner: HWND) -> Result<Pipeline, P
     if is_mostly_raster(&file) {
         return finished(Outcome::RasterSkipped);
     }
-    let report = optimize(&mut file, &config.to_options());
+    let mut report = optimize(&mut file, &config.to_options());
+    if config.trim_blank {
+        let rendered = file.to_bytes();
+        match trim::trim_blank(
+            &mut file,
+            &rendered,
+            config.trim_margin_mm,
+            config.frame_width_mm,
+        ) {
+            Ok(t) if t.cropped => {
+                report.changed = true;
+                report.frame_mm = Some(t.frame_mm);
+                report.notes.push(format!("裁剪空白后放大 ×{:.2}", t.zoom));
+            }
+            Ok(_) => {}
+            Err(e) => report.notes.push(format!("未裁剪空白：{e}")),
+        }
+    }
     if !report.changed {
         return finished(Outcome::NoChange);
     }
@@ -610,6 +629,10 @@ unsafe fn handle_command(hwnd: HWND, id: u32) {
             st.config.only_autocad = !st.config.only_autocad;
             save_config(&st);
         }
+        ID_TRIM => {
+            st.config.trim_blank = !st.config.trim_blank;
+            save_config(&st);
+        }
         ID_KEEP_NATIVE => {
             st.config.keep_formats = match st.config.keep_formats {
                 KeepFormats::EmfOnly => KeepFormats::Native,
@@ -717,7 +740,7 @@ unsafe fn show_menu(hwnd: HWND) {
         return;
     };
     // Copy what the menu needs, then release the borrow before the modal loop.
-    let (enabled, weight, can_undo, only_cad, native, config_error, hotkey) = {
+    let (enabled, weight, can_undo, only_cad, native, trim, config_error, hotkey) = {
         let Ok(st) = cell.try_borrow() else {
             return;
         };
@@ -727,6 +750,7 @@ unsafe fn show_menu(hwnd: HWND) {
             st.undo.is_some(),
             st.config.only_autocad,
             st.config.keep_formats == KeepFormats::Native,
+            st.config.trim_blank,
             st.config_error.is_some(),
             st.config.hotkey.clone(),
         )
@@ -782,6 +806,7 @@ unsafe fn show_menu(hwnd: HWND) {
         ID_ONLY_CAD,
         "只处理 CAD 复制的内容",
     );
+    append(menu, checked(trim), ID_TRIM, "自动裁掉空白边");
     append(
         menu,
         checked(native),

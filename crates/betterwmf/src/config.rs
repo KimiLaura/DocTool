@@ -89,6 +89,10 @@ pub struct Config {
     pub strip_emf_plus: bool,
     /// Paste width in millimetres. `null` keeps the original size.
     pub frame_width_mm: Option<f32>,
+    /// Crop blank margins (white background fills) before the final fit.
+    pub trim_blank: bool,
+    /// Blank margin kept around the drawing when trimming, in millimetres.
+    pub trim_margin_mm: f32,
     pub keep_formats: KeepFormats,
     pub hotkey: String,
     /// Show tray notifications for manual actions.
@@ -121,6 +125,8 @@ impl Default for Config {
             background_white: true,
             strip_emf_plus: false,
             frame_width_mm: Some(160.0),
+            trim_blank: true,
+            trim_margin_mm: 1.0,
             keep_formats: KeepFormats::EmfOnly,
             hotkey: "Ctrl+Shift+B".to_string(),
             notify: true,
